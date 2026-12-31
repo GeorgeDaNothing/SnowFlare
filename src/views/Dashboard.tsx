@@ -1,3 +1,5 @@
+import { RunSummary } from '@/components/RunSummary';
+import { isSimulation } from '@/lib/runReport';
 import React, { useState, useMemo, useEffect } from 'react';
 import { motion } from 'motion/react';
 import {
@@ -19,13 +21,18 @@ import type { TrainingLog } from '@/types';
 
 export function Dashboard() {
   const { user } = useAuth();
-  const [sessions, setSessions] = useState<TrainingLog[]>([]);
+  const [logs, setLogs] = useState<TrainingLog[]>([]);
   const [savedMoves, setSavedMoves] = useState<Awaited<ReturnType<typeof getMoves>>>([]);
 
   useEffect(() => {
-    getTrainingLogs().then(setSessions);
+    getTrainingLogs().then(setLogs);
     getMoves().then(setSavedMoves);
   }, []);
+
+  const sessions = useMemo(() => logs.map(log => ({
+    ...log, moves: log.moves.filter(move => !isSimulation(move)),
+  })).filter(log => log.moves.length > 0), [logs]);
+  const latest = logs.flatMap(log => log.moves).find(move => move.replay?.report?.version === 1);
 
   const stats = useMemo(() => {
     if (sessions.length === 0) return null;
@@ -84,8 +91,14 @@ export function Dashboard() {
         </div>
       </header>
 
+      {latest?.replay?.report && (
+        <section className="mb-8">
+          <h2 className="font-bold mb-3">Latest simulation · {latest.moveName}</h2>
+          <RunSummary report={latest.replay.report} />
+        </section>
+      )}
       {!hasData ? (
-        <EmptyDashboard />
+        latest ? null : <EmptyDashboard />
       ) : (
         <div className="grid grid-cols-12 gap-6">
           {/* Stats Section */}

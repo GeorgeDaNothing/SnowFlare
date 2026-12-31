@@ -43,27 +43,30 @@ function disposeScene(scene: Three.Object3D) {
   });
 }
 
-function createStylizedRider(THREE: ThreeModule) {
+function createStylizedRider(THREE: ThreeModule, report?: ReplayData['report']) {
+  const equipment = report?.presets?.board;
+  const dimensions = report?.inputs;
   const rider = new THREE.Group();
 
   const board = new THREE.Mesh(
-    new THREE.BoxGeometry(1.68, 0.3, 0.07),
+    new THREE.BoxGeometry(dimensions?.boardLengthM ?? 1.68, dimensions?.boardWidthM ?? 0.3, dimensions?.boardThicknessM ?? 0.07),
     new THREE.MeshStandardMaterial({ color: 0x172033, roughness: 0.42, metalness: 0.08 })
   );
   rider.add(board);
 
   const bootMaterial = new THREE.MeshStandardMaterial({ color: 0x27364d, roughness: 0.7 });
-  for (const x of [-0.3, 0.3]) {
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.16), bootMaterial);
-    boot.position.set(x, 0, 0.12);
-    rider.add(boot);
-  }
-
+  const feet = equipment ? [equipment.left, equipment.right] : [{ xM: -0.3, angleDeg: 0 }, { xM: 0.3, angleDeg: 0 }];
   const legMaterial = new THREE.MeshStandardMaterial({ color: 0x24324a, roughness: 0.8 });
-  for (const x of [-0.25, 0.25]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.48, 10), legMaterial);
-    leg.rotateX(Math.PI / 2);
-    leg.position.set(x, 0, 0.38);
+  for (const { xM, angleDeg } of feet) {
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.24, 0.16), bootMaterial);
+    boot.position.set(xM, 0, (dimensions?.boardThicknessM ?? 0.07) / 2 + 0.08);
+    boot.rotation.z = THREE.MathUtils.degToRad(angleDeg);
+    rider.add(boot);
+    const hip = new THREE.Vector3(Math.sign(xM) * 0.1, 0, 0.63);
+    const axis = hip.clone().sub(boot.position);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, axis.length(), 10), legMaterial);
+    leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
+    leg.position.lerpVectors(boot.position, hip, 0.5);
     rider.add(leg);
   }
 
@@ -94,8 +97,8 @@ function createStylizedRider(THREE: ThreeModule) {
     new THREE.SphereGeometry(0.17, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
     new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45 })
   );
-  helmet.position.set(0, 0, 1.31);
-  rider.add(helmet);
+  helmet.position.set(0, 0, 0.03);
+  head.add(helmet);
 
   addShadows(rider);
   return { rider, torso, head };
@@ -191,7 +194,7 @@ export function SimulationAnimation({ replay, className }: SimulationAnimationPr
           scene.add(terrain);
 
           // Render immediately and keep the recorded geometry for older courses.
-          void import('@/lib/blenderCourse').then(async ({ loadCourse, alignCourse }) => {
+          if (!replay.report?.presets?.terrain.survey) void import('@/lib/blenderCourse').then(async ({ loadCourse, alignCourse }) => {
             if (cancelled) return;
             const course = await loadCourse();
             if (cancelled || !alignCourse(course, replay.profile_vertices)) {
@@ -226,7 +229,7 @@ export function SimulationAnimation({ replay, className }: SimulationAnimationPr
         trajectory.computeLineDistances();
         scene.add(trajectory);
 
-        const { rider, torso, head } = createStylizedRider(THREE);
+        const { rider, torso, head } = createStylizedRider(THREE, replay.report);
         scene.add(rider);
 
         runtimeRef.current = { THREE, renderer, scene, camera, cameraTarget, rider, torso, head };
@@ -248,7 +251,7 @@ export function SimulationAnimation({ replay, className }: SimulationAnimationPr
         runtimeRef.current = null;
       }
     };
-  }, [frames, replay.config_points, replay.profile_faces, replay.profile_vertices]);
+  }, [frames, replay.report, replay.config_points, replay.profile_faces, replay.profile_vertices]);
 
   const draw = useCallback(
     (time: number) => {
@@ -361,7 +364,7 @@ export function SimulationAnimation({ replay, className }: SimulationAnimationPr
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
         <div className="absolute top-4 left-4 rounded-lg bg-slate-950/65 px-3 py-2 text-white backdrop-blur-sm pointer-events-none">
           <p className="text-xs font-bold">Phase: <span className="capitalize">{currentFrame.phase || 'inrun'}</span></p>
-          <p className="text-[11px] text-white/75 mt-0.5">Height: {currentFrame.position[2].toFixed(2)}m</p>
+          <p className="text-[11px] text-white/75 mt-0.5">Board elevation {currentFrame.position[2].toFixed(2)} m</p>
         </div>
         <div className="absolute top-4 right-4 rounded-full bg-primary/90 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-on-primary pointer-events-none">
           3D Chase Camera

@@ -8,7 +8,7 @@ const router = Router();
 // GET /api/logs
 // ============================================
 router.get('/', authMiddleware, (req: AuthenticatedRequest, res) => {
-  const rows = db.prepare('SELECT * FROM training_logs WHERE user_id = ? ORDER BY date DESC').all(req.userId!) as Array<{
+  const rows = db.prepare('SELECT * FROM training_logs WHERE user_id = ? ORDER BY date DESC, created_at DESC, rowid DESC').all(req.userId!) as Array<{
     id: string;
     date: string;
     location: string | null;

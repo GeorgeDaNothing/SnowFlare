@@ -1,7 +1,9 @@
+import { RunSummary } from '@/components/RunSummary';
+import { isSimulation } from '@/lib/runReport';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Calendar, Cloud, Trash2, ChevronRight, CheckCircle2, XCircle, AlertTriangle, ArrowLeft, Star, Video, Wind, Thermometer, Snowflake, Activity, Play, ShieldCheck } from 'lucide-react';
+import { Calendar, Cloud, Trash2, ChevronRight, ArrowLeft, Star, Video, Wind, Thermometer, Snowflake, Activity, Play } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getTrainingLogs, saveTrainingLog, deleteTrainingLog } from '@/lib/storage';
 import { SimulationAnimation } from '@/components/SimulationAnimation';
@@ -30,9 +32,9 @@ export function TrainingLogView() {
     if (filter === 'all') return logs;
     if (filter === 'favorites') return logs.filter((l) => l.isFavorite);
     return logs.filter((l) => {
-      if (filter === 'landed') return l.moves.some((m) => m.landed);
-      if (filter === 'crashed') return l.moves.some((m) => !m.landed);
-      if (filter === 'injured') return l.moves.some((m) => m.injuryOccurred);
+      if (filter === 'landed') return l.moves.some((m) => !isSimulation(m) && m.landed);
+      if (filter === 'crashed') return l.moves.some((m) => !isSimulation(m) && m.landed === false);
+      if (filter === 'injured') return l.moves.some((m) => !isSimulation(m) && m.injuryOccurred);
       return true;
     });
   }, [logs, filter]);
@@ -95,10 +97,11 @@ export function TrainingLogView() {
 // ============================================
 
 function LogCard({ log, onClick, onDelete, onToggleFavorite }: { log: TrainingLog; onClick: () => void; onDelete: () => void; onToggleFavorite: (id: string, e: React.MouseEvent) => void; key?: React.Key }) {
-  const landedCount = log.moves.filter((m) => m.landed).length;
-  const crashedCount = log.moves.filter((m) => !m.landed).length;
-  const injured = log.moves.some((m) => m.injuryOccurred);
-  const avgRisk = log.moves.length > 0 ? Math.round(log.moves.reduce((s, m) => s + m.preAnalysisRiskScore, 0) / log.moves.length) : 0;
+  const attempts = log.moves.filter(move => !isSimulation(move));
+  const landedCount = attempts.filter(m => m.landed).length;
+  const crashedCount = attempts.filter(m => m.landed === false).length;
+  const injured = attempts.some(m => m.injuryOccurred);
+  const simulation = log.moves.find(isSimulation);
 
   return (
     <motion.div layout whileHover={{ y: -2 }} className="bg-surface-container-low rounded-xl p-5 border border-outline-variant/10 cursor-pointer hover:border-primary/30 transition-colors group relative" onClick={onClick}>
@@ -122,17 +125,12 @@ function LogCard({ log, onClick, onDelete, onToggleFavorite }: { log: TrainingLo
       </div>
 
       <div className="flex items-center gap-4 mb-3">
-        <div className="flex items-center gap-1.5 text-xs"><CheckCircle2 className="w-3.5 h-3.5 text-green-600" /><span className="font-medium">{landedCount}</span></div>
-        <div className="flex items-center gap-1.5 text-xs"><XCircle className="w-3.5 h-3.5 text-error" /><span className="font-medium">{crashedCount}</span></div>
-        {injured && <div className="flex items-center gap-1.5 text-xs"><AlertTriangle className="w-3.5 h-3.5 text-error" /><span className="font-medium text-error">Injury</span></div>}
+        {simulation && <span className="text-xs font-bold text-primary">Simulation · {simulation.replay?.report?.flight.section ?? 'Replay'}</span>}
+        {attempts.length > 0 && <>
+          <span className="text-xs">{landedCount} landed · {crashedCount} crashed</span>
+          {injured && <span className="text-xs text-error">Injury</span>}
+        </>}
         {log.videos.length > 0 && <div className="flex items-center gap-1.5 text-xs"><Video className="w-3.5 h-3.5 text-on-surface-variant" /><span className="font-medium">{log.videos.length}</span></div>}
-      </div>
-
-      <div className="flex items-center gap-2 mb-3">
-        <div className="flex-1 h-1.5 bg-surface-container-high rounded-full overflow-hidden">
-          <div className="h-full bg-primary rounded-full" style={{ width: `${avgRisk}%` }} />
-        </div>
-        <span className="text-[10px] font-bold text-on-surface-variant">Avg Risk {avgRisk}</span>
       </div>
 
       <div className="flex items-center justify-between">
@@ -155,7 +153,8 @@ function LogCard({ log, onClick, onDelete, onToggleFavorite }: { log: TrainingLo
 // ============================================
 
 function LogDetail({ log, onBack, onDelete, onUpdate }: { log: TrainingLog; onBack: () => void; onDelete: () => void; onUpdate: (l: TrainingLog) => void }) {
-  const simulationResults = log.moves.filter((move) => move.analysis);
+  const simulationResults = log.moves.filter(isSimulation);
+  const attempts = log.moves.filter(move => !isSimulation(move));
 
   const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -219,13 +218,15 @@ function LogDetail({ log, onBack, onDelete, onUpdate }: { log: TrainingLog; onBa
         </div>
       </div>
 
-      {/* Moves */}
+      {attempts.length > 0 && <>
       <h2 className="text-sm font-black uppercase tracking-widest text-on-surface-variant mb-4">Moves Attempted</h2>
       <div className="space-y-3">
-        {log.moves.map((move, i) => (
+        {attempts.map((move, i) => (
           <MoveAttemptRow key={i} attempt={move} index={i + 1} />
         ))}
       </div>
+
+      </>}
 
       {simulationResults.length > 0 && (
         <section className="mt-10">
@@ -244,57 +245,12 @@ function LogDetail({ log, onBack, onDelete, onUpdate }: { log: TrainingLog; onBa
 }
 
 function SimulationResultReview({ attempt }: { attempt: TrainingLogMoveAttempt; key?: React.Key }) {
-  const analysis = attempt.analysis;
-  if (!analysis) return null;
-
-  const isHighRisk = analysis.dangerLevel === 'high' || analysis.dangerLevel === 'extreme';
-
   return (
     <div className="space-y-4">
-      <div className={cn('p-6 rounded-xl border flex items-center justify-between', isHighRisk ? 'bg-error-container border-error/20' : 'bg-green-50 border-green-200')}>
-        <div>
-          <h3 className="text-lg font-bold text-on-surface flex items-center gap-2">
-            {isHighRisk ? <AlertTriangle className="w-5 h-5 text-error" /> : <ShieldCheck className="w-5 h-5 text-green-600" />}
-            {attempt.moveName}
-          </h3>
-          <p className="text-sm text-on-surface-variant mt-1 capitalize">{analysis.dangerLevel} danger · {analysis.landingConfidence}% landing confidence</p>
-        </div>
-        <div className="text-right">
-          <p className="text-3xl font-black text-on-surface">{analysis.overallRiskScore}</p>
-          <p className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Risk Score</p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <ResultMetric label="Air Time" value={`${analysis.physics.estimatedAirTimeSec}s`} />
-        <ResultMetric label="Max Height" value={`${analysis.physics.estimatedMaxHeightM}m`} />
-        <ResultMetric label="Impact" value={`${analysis.physics.estimatedImpactForceG}G`} warn={analysis.physics.estimatedImpactForceG > 5} />
-        <ResultMetric label="Landing Speed" value={`${analysis.physics.estimatedLandingVelocityMs}m/s`} />
-      </div>
-
-      {analysis.riskFactors.length > 0 && (
-        <div className="bg-surface-container-low rounded-xl p-5 border border-outline-variant/10 space-y-3">
-          <h3 className="text-sm font-black uppercase tracking-widest text-on-surface-variant">Risk Factors</h3>
-          {analysis.riskFactors.map((factor, index) => (
-            <div key={`${factor.category}-${index}`} className={cn('p-3 rounded-lg border text-xs', factor.severity === 'critical' ? 'bg-error-container border-error/20' : factor.severity === 'warning' ? 'bg-orange-50 border-orange-200' : 'bg-surface-container-high border-outline-variant/10')}>
-              <div className="flex items-center gap-2 mb-1">
-                {factor.severity === 'critical' ? <AlertTriangle className="w-3.5 h-3.5 text-error" /> : <Activity className="w-3.5 h-3.5 text-on-surface-variant" />}
-                <span className={cn('font-bold', factor.severity === 'critical' ? 'text-error' : 'text-on-surface')}>{factor.title}</span>
-              </div>
-              <p className="text-on-surface-variant mb-1">{factor.description}</p>
-              <p className="text-primary font-medium">{factor.recommendation}</p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {analysis.coachInsight && (
-        <div className="p-4 bg-primary/5 rounded-xl border border-primary/10">
-          <h3 className="text-xs font-black uppercase tracking-widest text-primary mb-2">Coach Insight</h3>
-          <p className="text-sm text-on-surface leading-relaxed">{analysis.coachInsight}</p>
-        </div>
-      )}
-
+      <h3 className="font-bold">{attempt.moveName}</h3>
+      {attempt.replay?.report?.version === 1
+        ? <RunSummary report={attempt.replay.report} />
+        : <p>Legacy simulation · Solver metrics unavailable.</p>}
       <div className="space-y-3">
         <h3 className="text-sm font-black uppercase tracking-widest text-on-surface-variant flex items-center gap-2">
           <Play className="w-4 h-4" /> Jump Replay
@@ -307,15 +263,6 @@ function SimulationResultReview({ attempt }: { attempt: TrainingLogMoveAttempt; 
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-function ResultMetric({ label, value, warn = false }: { label: string; value: string; warn?: boolean }) {
-  return (
-    <div className="bg-surface-container-low rounded-xl p-4 border border-outline-variant/10 text-center">
-      <p className={cn('text-xl font-black', warn ? 'text-error' : 'text-on-surface')}>{value}</p>
-      <p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant mt-1">{label}</p>
     </div>
   );
 }

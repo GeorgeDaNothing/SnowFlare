@@ -14,18 +14,17 @@ import {
   Play,
   RotateCw,
   CheckCircle2,
-  AlertTriangle,
-  ShieldCheck,
   RotateCcw,
   ArrowRight,
-  Activity,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { analyzeMoveFast } from '@/lib/openai';
+import { CourseFacts } from '@/components/ProfileEditor';
+import { courseDimensions, reference } from '@/lib/profiles';
+import { RunSummary } from '@/components/RunSummary';
 import { saveTrainingLog, getPresets, getMoves } from '@/lib/storage';
 import { apiSimulation } from '@/lib/api';
 import { SimulationAnimation } from '@/components/SimulationAnimation';
-import type { MoveAnalysisRequest, MoveAnalysisResponse, TrainingLog, MoveConfig, ReplayData } from '@/types';
+import type { MoveAnalysisRequest, TrainingLog, MoveConfig, ReplayData, PersonalPreset, BoardPreset, SnowTrailPreset } from '@/types';
 
 const WEATHER_OPTIONS = ['clear', 'cloudy', 'foggy', 'snowing', 'windy'] as const;
 const SNOW_QUALITY_OPTIONS = ['powder', 'packed', 'icy', 'slush', 'corduroy'] as const;
@@ -55,12 +54,10 @@ export function Simulation() {
     grabType: 'indy',
     grabDurationPct: 60,
   });
-  const [selectedTrail, setSelectedTrail] = useState<any>(null);
-  const [selectedRider, setSelectedRider] = useState<any>(null);
-  const [selectedBoard, setSelectedBoard] = useState<any>(null);
-  const [results, setResults] = useState<MoveAnalysisResponse | null>(null);
+  const [selectedTrail, setSelectedTrail] = useState<SnowTrailPreset | null>(null);
+  const [selectedRider, setSelectedRider] = useState<PersonalPreset | null>(null);
+  const [selectedBoard, setSelectedBoard] = useState<BoardPreset | null>(null);
   const [isSimulating, setIsSimulating] = useState(false);
-  const [isRunningPhysics, setIsRunningPhysics] = useState(false);
   const [replayData, setReplayData] = useState<ReplayData | null>(null);
   const [replayError, setReplayError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -90,8 +87,9 @@ export function Simulation() {
     setMoveConfig(preset.config.move);
   };
 
+  const loadingReplay = isSimulating && !replayData;
   const runSimulation = useCallback(async () => {
-    if (!selectedTrail || !selectedRider) return;
+    if (selectedTrail?.kickerType !== 'big-air' || !selectedRider) return;
     setIsSimulating(true);
     setSaved(false);
     setSavedLogId(null);
@@ -102,19 +100,22 @@ export function Simulation() {
       kicker: {
         type: selectedTrail.kickerType,
         takeoffAngle: selectedTrail.takeoffAngle,
-        landingAngle: selectedTrail.landingAngle,
-        tableLength: selectedTrail.tableLength,
-        verticalDrop: selectedTrail.verticalDrop,
+        ...courseDimensions(selectedTrail.survey ?? reference),
+        survey: selectedTrail.survey,
         snowCondition: selectedTrail.snowCondition,
       },
       rider: {
+        thighCm: selectedRider.thighCm,
+        shinCm: selectedRider.shinCm,
+        torsoCm: selectedRider.torsoCm,
+        uncertaintyCm: selectedRider.uncertaintyCm,
+        massUncertaintyKg: selectedRider.massUncertaintyKg,
         name: selectedRider.name,
         experienceLevel: selectedRider.experienceLevel,
         yearsExperience: 2,
         heightCm: selectedRider.heightCm,
         weightKg: selectedRider.weightKg,
         stance: selectedRider.stance,
-        dominantFoot: selectedRider.dominantFoot,
         preferredDiscipline: 'Freestyle',
         recentInjuries: [],
       },
@@ -129,30 +130,21 @@ export function Simulation() {
       },
     };
 
-    const res = analyzeMoveFast(request);
-    setResults(res);
-    setIsSimulating(false);
     setStep(4);
-
-    // Run MuJoCo physics replay in the background
-    setIsRunningPhysics(true);
+    setReplayData(null);
     setReplayError(null);
-    let savedReplay: ReplayData | undefined;
-    let savedReplayError: string | undefined;
+    let savedReplay: ReplayData;
     try {
-      const simRes = await apiSimulation.run({ ...request, board: selectedBoard });
-      if (simRes.success && simRes.replay) {
-        savedReplay = simRes.replay;
-        setReplayData(simRes.replay);
-      } else {
-        savedReplayError = simRes.message || 'Could not generate replay.';
-        setReplayError(savedReplayError);
+      const response = await apiSimulation.run({ ...request, board: selectedBoard });
+      if (!response.success || response.replay?.report?.version !== 1) {
+        throw new Error(response.message || 'The solver did not return a run report.');
       }
-    } catch (err: any) {
-      savedReplayError = err?.message || 'Physics engine failed.';
-      setReplayError(savedReplayError);
-    } finally {
-      setIsRunningPhysics(false);
+      savedReplay = response.replay;
+      setReplayData(savedReplay);
+    } catch (err) {
+      setReplayError(err instanceof Error ? err.message : 'Physics engine failed.');
+      setIsSimulating(false);
+      return;
     }
 
     // Auto-save to training log
@@ -171,15 +163,8 @@ export function Simulation() {
         moveId: generateId(),
         moveName: moveConfig.name,
         config: request,
-        preAnalysisRiskScore: res.overallRiskScore,
-        analysis: res,
+        kind: 'simulation',
         replay: savedReplay,
-        replayError: savedReplayError,
-        landed: true,
-        injuryOccurred: false,
-        injuryType: null,
-        fatigueLevel: 3,
-        postNotes: '',
       }],
     };
     try {
@@ -188,6 +173,8 @@ export function Simulation() {
       setSavedLogId(log.id);
     } catch (err: any) {
       setLogSaveError(err?.message || 'Could not save this result to Training Log.');
+    } finally {
+      setIsSimulating(false);
     }
   }, [moveConfig, selectedTrail, selectedRider, selectedBoard, environment]);
 
@@ -196,7 +183,7 @@ export function Simulation() {
       <header className="mb-8">
         <span className="text-primary font-bold tracking-widest text-[10px] uppercase block mb-2">Simulation</span>
         <h1 className="text-4xl font-bold tracking-tight text-on-surface">Start Simulation</h1>
-        <p className="text-on-surface-variant text-sm mt-1">Configure your environment, design your move, choose presets, and analyze risk.</p>
+        <p className="text-on-surface-variant text-sm mt-1">Compare simulated board motion on a synthetic or imported Big Air course.</p>
       </header>
 
       {/* Progress */}
@@ -216,6 +203,7 @@ export function Simulation() {
         {step === 1 && (
           <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="bg-surface-container-low rounded-xl p-6 border border-outline-variant/10 space-y-6">
             <h2 className="text-lg font-bold text-on-surface flex items-center gap-2"><Cloud className="w-5 h-5 text-primary" /> Environment</h2>
+            <p className="text-sm">Weather, wind and snow settings are saved for reference only.</p>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-on-surface-variant mb-2">Weather</label>
@@ -279,6 +267,7 @@ export function Simulation() {
           <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
             <div className="bg-surface-container-low rounded-xl p-6 border border-outline-variant/10">
               <h2 className="text-lg font-bold text-on-surface flex items-center gap-2 mb-4"><RotateCcw className="w-5 h-5 text-primary" /> Configure Your Move</h2>
+              <p className="mb-4 text-sm">Rotation scales the yaw input. Stance and spin direction set its sign. Flips and grabs are labels only.</p>
 
               {savedMoves.length > 0 && (
                 <div className="mb-4">
@@ -351,18 +340,18 @@ export function Simulation() {
         {/* Step 3: Choose Presets */}
         {step === 3 && (
           <motion.div key="step3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
-            {/* Snow Trail */}
+            <p className="text-sm">Select a Big Air profile. Rider mass, stance, board mass and dimensions affect the simulation. Segment lengths and flex are recorded for later analysis.</p>
             <div className="bg-surface-container-low rounded-xl p-6 border border-outline-variant/10">
               <h2 className="text-lg font-bold text-on-surface flex items-center gap-2 mb-4"><Mountain className="w-5 h-5 text-primary" /> Snow Trail</h2>
-              {presets.trails.length === 0 ? (
-                <p className="text-sm text-on-surface-variant">No trails saved. <Link to="/presets?create=trails" className="text-primary font-bold hover:underline">Create one in Presets</Link>.</p>
+              {!presets.trails.some(t => t.kickerType === 'big-air') ? (
+                <p className="text-sm text-on-surface-variant">No supported Big Air course saved. <Link to="/presets?create=trails" className="text-primary font-bold hover:underline">Create one in Presets</Link>.</p>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {presets.trails.map((trail: any) => (
-                    <button key={trail.id} onClick={() => setSelectedTrail(trail)} className={cn('p-4 rounded-lg border text-left transition-colors', selectedTrail?.id === trail.id ? 'bg-primary/5 border-primary' : 'bg-surface-container-high border-outline-variant/10 hover:bg-surface-container-highest')}>
+                  {presets.trails.map((trail: SnowTrailPreset) => (
+                    <button disabled={trail.kickerType !== 'big-air'} key={trail.id} onClick={() => setSelectedTrail(trail)} className={cn('p-4 rounded-lg border text-left transition-colors disabled:opacity-50', selectedTrail?.id === trail.id ? 'bg-primary/5 border-primary' : 'bg-surface-container-high border-outline-variant/10 hover:bg-surface-container-highest')}>
                       <h3 className="text-sm font-bold text-on-surface">{trail.name}</h3>
                       <p className="text-xs text-on-surface-variant">{trail.difficulty} • {trail.kickerType}</p>
-                      <p className="text-xs text-on-surface-variant mt-1">{trail.verticalDrop}m drop • {trail.snowCondition}</p>
+                      {trail.kickerType === 'big-air' ? <CourseFacts survey={trail.survey} /> : <span className="text-xs">Unsupported terrain</span>}
                     </button>
                   ))}
                 </div>
@@ -376,7 +365,7 @@ export function Simulation() {
                 <p className="text-sm text-on-surface-variant">No rider profiles saved. <Link to="/presets?create=personal" className="text-primary font-bold hover:underline">Create one in Presets</Link>.</p>
               ) : (
                 <div className="flex flex-wrap gap-3">
-                  {presets.personal.map((p: any) => (
+                  {presets.personal.map((p: PersonalPreset) => (
                     <button key={p.id} onClick={() => setSelectedRider(p)} className={cn('px-4 py-2 rounded-lg border text-sm font-medium transition-colors', selectedRider?.id === p.id ? 'bg-primary text-on-primary border-primary' : 'bg-surface-container-high text-on-surface border-outline-variant/10 hover:bg-surface-container-highest')}>
                       {p.name} • {p.weightKg}kg • {p.experienceLevel}
                     </button>
@@ -392,9 +381,10 @@ export function Simulation() {
                 <p className="text-sm text-on-surface-variant">No boards saved. <Link to="/presets?create=board" className="text-primary font-bold hover:underline">Create one in Presets</Link>.</p>
               ) : (
                 <div className="flex flex-wrap gap-3">
-                  {presets.board.map((b: any) => (
+                  <button onClick={() => setSelectedBoard(null)} className={cn('px-4 py-2 rounded-lg text-sm border', !selectedBoard ? 'text-primary border-primary' : 'border-outline-variant/10')}>Default · 165 cm · 5 kg</button>
+                  {presets.board.map((b: BoardPreset) => (
                     <button key={b.id} onClick={() => setSelectedBoard(b)} className={cn('px-4 py-2 rounded-lg border text-sm font-medium transition-colors', selectedBoard?.id === b.id ? 'bg-primary text-on-primary border-primary' : 'bg-surface-container-high text-on-surface border-outline-variant/10 hover:bg-surface-container-highest')}>
-                      {b.name} • {b.lengthCm}cm • {b.flex}
+                      {b.name} • {b.lengthCm} cm • {b.massKg ?? 5} kg
                     </button>
                   ))}
                 </div>
@@ -408,7 +398,7 @@ export function Simulation() {
                 <span>Move: <span className="font-bold text-on-surface">{moveConfig.name}</span></span>
                 <span>Trail: <span className="font-bold text-on-surface">{selectedTrail?.name || '—'}</span></span>
                 <span>Rider: <span className="font-bold text-on-surface">{selectedRider?.name || '—'}</span></span>
-                <span>Board: <span className="font-bold text-on-surface">{selectedBoard?.name || '—'}</span></span>
+                <span>Board: <span className="font-bold text-on-surface">{selectedBoard?.name || 'Default · 165 cm, 5 kg'}</span></span>
               </div>
             </div>
 
@@ -425,77 +415,31 @@ export function Simulation() {
         )}
 
         {/* Step 4: Results */}
-        {step === 4 && results && (
+        {step === 4 && (
           <motion.div key="step4" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
-            {/* Summary */}
-            <div className={cn('p-6 rounded-xl border flex items-center justify-between', results.dangerLevel === 'extreme' || results.dangerLevel === 'high' ? 'bg-error-container border-error/20' : 'bg-green-50 border-green-200')}>
-              <div>
-                <h2 className="text-lg font-bold text-on-surface flex items-center gap-2">
-                  {results.dangerLevel === 'extreme' || results.dangerLevel === 'high' ? <AlertTriangle className="w-5 h-5 text-error" /> : <ShieldCheck className="w-5 h-5 text-green-600" />}
-                  Simulation Complete
-                </h2>
-                <p className="text-sm text-on-surface-variant mt-1">
-                  Move: {moveConfig.name} • {saved ? 'Saved to Training Log' : logSaveError ? 'Training Log save failed' : 'Saving to Training Log…'}
-                </p>
-              </div>
-              <div className="text-right">
-                <p className="text-3xl font-black text-on-surface">{results.overallRiskScore}</p>
-                <p className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Risk Score</p>
-              </div>
-            </div>
-
-            {/* Physics */}
-            <div className="grid grid-cols-4 gap-3">
-              <StatBadge label="Air Time" value={`${results.physics.estimatedAirTimeSec}s`} />
-              <StatBadge label="Max Height" value={`${results.physics.estimatedMaxHeightM}m`} />
-              <StatBadge label="Impact" value={`${results.physics.estimatedImpactForceG}G`} warn={results.physics.estimatedImpactForceG > 5} />
-              <StatBadge label="Landing Speed" value={`${results.physics.estimatedLandingVelocityMs}m/s`} />
-            </div>
-
-            {/* Risk Factors */}
-            {results.riskFactors.length > 0 && (
-              <div className="bg-surface-container-low rounded-xl p-5 border border-outline-variant/10 space-y-3">
-                <h3 className="text-sm font-black uppercase tracking-widest text-on-surface-variant">Risk Factors</h3>
-                {results.riskFactors.map((rf, i) => (
-                  <div key={i} className={cn('p-3 rounded-lg border text-xs', rf.severity === 'critical' ? 'bg-error-container border-error/20' : rf.severity === 'warning' ? 'bg-orange-50 border-orange-200' : 'bg-surface-container-high border-outline-variant/10')}>
-                    <div className="flex items-center gap-2 mb-1">
-                      {rf.severity === 'critical' ? <AlertTriangle className="w-3.5 h-3.5 text-error" /> : <Activity className="w-3.5 h-3.5 text-on-surface-variant" />}
-                      <span className={cn('font-bold', rf.severity === 'critical' ? 'text-error' : 'text-on-surface')}>{rf.title}</span>
-                    </div>
-                    <p className="text-on-surface-variant mb-1">{rf.description}</p>
-                    <p className="text-primary font-medium">{rf.recommendation}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Coach Insight */}
-            {results.coachInsight && (
-              <div className="p-4 bg-primary/5 rounded-xl border border-primary/10">
-                <p className="text-sm text-on-surface leading-relaxed">{results.coachInsight}</p>
-              </div>
-            )}
+            {replayData?.report && <RunSummary report={replayData.report} />}
+            {logSaveError && <p role="alert" className="text-error">{logSaveError}</p>}
 
             {/* Physics Animation */}
             <div className="space-y-3 mb-8">
               <h3 className="text-sm font-black uppercase tracking-widest text-on-surface-variant flex items-center gap-2">
                 <Play className="w-4 h-4" /> Jump Replay
               </h3>
-              {isRunningPhysics && (
+              {loadingReplay && (
                 <div className="flex items-center gap-3 p-4 bg-surface-container-high rounded-xl border border-outline-variant/10 text-sm text-on-surface-variant">
                   <span className="w-4 h-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
                   Running MuJoCo physics engine…
                 </div>
               )}
-              {replayError && !isRunningPhysics && (
+              {replayError && !loadingReplay && (
                 <div className="p-4 bg-error-container rounded-xl border border-error/20 text-sm text-error">
-                  {replayError}
+                  Metrics unavailable. {replayError}
                 </div>
               )}
-              {replayData && !isRunningPhysics && (
+              {replayData && !loadingReplay && (
                 <SimulationAnimation replay={replayData} />
               )}
-              {!isRunningPhysics && !replayError && !replayData && (
+              {!loadingReplay && !replayError && !replayData && (
                 <div className="p-4 bg-surface-container-high rounded-xl border border-outline-variant/10 text-sm text-on-surface-variant">
                   Replay will appear here once the physics engine finishes.
                 </div>
@@ -504,10 +448,10 @@ export function Simulation() {
 
             {/* Actions */}
             <div className="flex gap-3">
-              <button onClick={() => { setStep(1); setResults(null); setReplayData(null); setReplayError(null); setSaved(false); setSavedLogId(null); setLogSaveError(null); }} className="flex-1 py-3 bg-surface-container-high text-on-surface font-bold rounded-lg hover:bg-surface-container-highest transition-colors flex items-center justify-center gap-2">
+              <button disabled={isSimulating} onClick={() => { setStep(1); setReplayData(null); setReplayError(null); setSaved(false); setSavedLogId(null); setLogSaveError(null); }} className="flex-1 py-3 bg-surface-container-high text-on-surface font-bold rounded-lg hover:bg-surface-container-highest transition-colors flex items-center justify-center gap-2">
                 <RotateCw className="w-4 h-4" /> New Simulation
               </button>
-              {saved && savedLogId ? (
+              {replayData && (saved && savedLogId ? (
                 <Link to={`/training-log?log=${encodeURIComponent(savedLogId)}`} className="flex-1 py-3 bg-primary text-on-primary font-bold rounded-lg hover:bg-primary/90 transition-colors flex items-center justify-center gap-2 text-center">
                   Review in Training Log <ArrowRight className="w-4 h-4" />
                 </Link>
@@ -515,7 +459,7 @@ export function Simulation() {
                 <button disabled className="flex-1 py-3 bg-primary text-on-primary font-bold rounded-lg flex items-center justify-center gap-2 opacity-50 cursor-not-allowed">
                   {logSaveError ? 'Training Log Unavailable' : 'Saving Result…'}
                 </button>
-              )}
+              ))}
             </div>
           </motion.div>
         )}
@@ -536,15 +480,6 @@ function SliderControl({ label, value, min, max, step = 1, unit, onChange }: { l
         <span className="text-xs font-bold text-primary">{value}{unit}</span>
       </div>
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} className="w-full h-2 bg-surface-container rounded-full appearance-none cursor-pointer accent-primary" />
-    </div>
-  );
-}
-
-function StatBadge({ label, value, warn }: { label: string; value: string | number; warn?: boolean }) {
-  return (
-    <div className="bg-surface-container-high rounded-lg p-3 text-center">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">{label}</p>
-      <p className={cn('text-lg font-bold text-on-surface', warn && 'text-error')}>{value}</p>
     </div>
   );
 }
