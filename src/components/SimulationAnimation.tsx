@@ -34,7 +34,7 @@ function addShadows(object: Three.Object3D) {
   });
 }
 
-function disposeScene(scene: Three.Scene) {
+function disposeScene(scene: Three.Object3D) {
   scene.traverse((object) => {
     const mesh = object as Three.Mesh;
     mesh.geometry?.dispose();
@@ -189,6 +189,22 @@ export function SimulationAnimation({ replay, className }: SimulationAnimationPr
           );
           terrain.receiveShadow = true;
           scene.add(terrain);
+
+          // Render immediately and keep the recorded geometry for older courses.
+          void import('@/lib/blenderCourse').then(async ({ loadCourse, alignCourse }) => {
+            if (cancelled) return;
+            const course = await loadCourse();
+            if (cancelled || !alignCourse(course, replay.profile_vertices)) {
+              disposeScene(course);
+              return;
+            }
+            addShadows(course);
+            scene.add(course);
+            scene.remove(terrain);
+            disposeScene(terrain);
+          }).catch(error => {
+            if (!cancelled) console.warn('Using recorded terrain after course load failed.', error);
+          });
         }
 
         const minZ = Math.min(...replay.config_points.map((point) => point.position[2]), ...frames.map((frame) => frame.position[2]));

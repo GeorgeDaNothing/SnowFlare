@@ -138,19 +138,11 @@ export function loadKickerDesign(configPath: string = DEFAULT_KICKER_CONFIG_PATH
 
 function buildProfileCollisionGeoms(profile: KickerProfile): string {
   const geoms: string[] = [];
-  const coveredPairs = new Set<string>();
-
-  for (const [segmentName, labels] of Object.entries(profile.segments)) {
-    const [startLabel, endLabel] = labels;
-    coveredPairs.add(`${startLabel},${endLabel}`);
-    geoms.push(collisionBoxXml(segmentName + '_collision', profilePoint(profile, startLabel), profilePoint(profile, endLabel), profile.width));
-  }
-
+  // Named spans describe grades. Only adjacent samples define the collision surface.
   for (let i = 0; i < profile.points.length - 1; i++) {
     const start = profile.points[i];
     const end = profile.points[i + 1];
-    if (coveredPairs.has(`${start.label},${end.label}`)) continue;
-    if (start.x === end.x && start.z === end.z) continue;
+    if (start.x === end.x) continue;
     geoms.push(collisionBoxXml(`profile_collision_${i + 1}`, start, end, profile.width));
   }
 
@@ -210,26 +202,22 @@ function collisionBoxXml(name: string, start: ProfilePoint, end: ProfilePoint, w
   return (
     `<geom name="${name}" type="box" ` +
     `size="${(length / 2).toFixed(3)} ${(width / 2).toFixed(3)} 0.035" ` +
-    `pos="${((start.x + end.x) / 2).toFixed(3)} 0 ${((start.z + end.z) / 2 - 0.035).toFixed(3)}" ` +
+    `pos="${((start.x + end.x) / 2 + 0.035 * dz / length).toFixed(3)} 0 ${((start.z + end.z) / 2 - 0.035 * dx / length).toFixed(3)}" ` +
     `euler="0 ${(-angle).toFixed(3)} 0" friction="0.03 0.005 0.001" ` +
     `rgba="0.8 0.9 1 0.08"/>`
   );
 }
 
-function profileHeightAt(profile: KickerProfile, x: number): number {
-  if (x <= profile.points[0].x) return profile.points[0].z;
-  if (x >= profile.points[profile.points.length - 1].x) return profile.points[profile.points.length - 1].z;
-
-  for (let i = 0; i < profile.points.length - 1; i++) {
-    const start = profile.points[i];
-    const end = profile.points[i + 1];
-    if (start.x <= x && x <= end.x) {
-      if (start.x === end.x) return Math.max(start.z, end.z);
-      const ratio = (x - start.x) / (end.x - start.x);
-      return start.z + ratio * (end.z - start.z);
-    }
-  }
-  return profile.points[profile.points.length - 1].z;
+// Only the board probes and snow have contact enabled. Wait for separation
+// past the lip so trailing board contact cannot count as a touchdown.
+export function touchdownDetector(profile: KickerProfile, boardLength: number) {
+  const lip = profilePoint(profile, 'C').x;
+  let separated = false;
+  return (data: { qpos: ArrayLike<number>; ncon: number }) => {
+    if (data.qpos[0] <= lip + boardLength / 2) return false;
+    if (!data.ncon) separated = true;
+    return separated && data.ncon > 0;
+  };
 }
 
 // ============================================
@@ -245,8 +233,8 @@ export interface LaunchProfile {
 
 export function makeLaunchProfile(partial: Partial<LaunchProfile> = {}): LaunchProfile {
   const speed = partial.speed ?? 2.5;
-  const angleDegrees = partial.angleDegrees ?? 34.0;
-  const headingDegrees = partial.headingDegrees ?? 10.0;
+  const angleDegrees = partial.angleDegrees ?? 25;
+  const headingDegrees = partial.headingDegrees ?? 0;
   const yawSpinRate = partial.yawSpinRate ?? 4.5;
   if (speed <= 0) throw new Error('speed must be positive');
   if (!(0 < angleDegrees && angleDegrees < 90)) throw new Error('angleDegrees must be between 0 and 90');
@@ -279,8 +267,8 @@ export interface SimulatorConfig {
 
 export function makeSimulatorConfig(partial: Partial<SimulatorConfig> = {}): SimulatorConfig {
   const config: SimulatorConfig = {
-    timestep: partial.timestep ?? 0.002,
-    duration: partial.duration ?? 5.0,
+    timestep: partial.timestep ?? 0.0005,
+    duration: partial.duration ?? 8.0,
     boardLength: partial.boardLength ?? 1.65,
     boardWidth: partial.boardWidth ?? 0.28,
     boardThickness: partial.boardThickness ?? 0.045,
@@ -340,11 +328,11 @@ export function buildModelXml(config: SimulatorConfig): string {
 
   return `<mujoco model="snowboard_big_air">
   <compiler angle="degree" autolimits="true"/>
-  <option timestep="${config.timestep}" gravity="0 0 -9.81" integrator="RK4"/>
+  <option timestep="${config.timestep}" gravity="0 0 -9.81" integrator="implicitfast" cone="elliptic"/>
   <statistic center="${centerX.toFixed(3)} 0 ${centerZ.toFixed(3)}" extent="${extent.toFixed(3)}"/>
 
   <default>
-    <geom condim="3" friction="0.08 0.01 0.001" rgba="0.82 0.86 0.92 1"/>
+    <geom solref="0.01 1" condim="3" friction="0.08 0.01 0.001" rgba="0.82 0.86 0.92 1"/>
     <joint damping="0.04"/>
   </default>
 
@@ -379,28 +367,18 @@ export function buildModelXml(config: SimulatorConfig): string {
     ${pointMarkers}
     <geom name="start_deck" type="box" size="3.0 3.0 0.08" material="snow_mat"
           pos="${(startPoint.x - 0.6).toFixed(3)} 0 ${(startPoint.z - 0.2).toFixed(3)}" contype="0" conaffinity="0"/>
-    <geom name="left_park_rail" type="capsule" size="0.04 8.0" material="rail_mat"
-          pos="3.0 4.1 -0.45" euler="90 0 0"/>
-    <geom name="right_park_rail" type="capsule" size="0.04 8.0" material="rail_mat"
-          pos="3.0 -4.1 -0.45" euler="90 0 0"/>
-    <body name="left_boundary_flag" pos="1.2 3.2 0.85">
-      <geom name="left_flag_pole" type="capsule" size="0.025 0.8" rgba="0.1 0.1 0.1 1"/>
-      <geom name="left_flag" type="box" size="0.35 0.025 0.18" pos="0.35 0 0.55"
-            material="flag_mat"/>
-    </body>
-    <body name="right_boundary_flag" pos="1.2 -3.2 0.85">
-      <geom name="right_flag_pole" type="capsule" size="0.025 0.8" rgba="0.1 0.1 0.1 1"/>
-      <geom name="right_flag" type="box" size="0.35 0.025 0.18" pos="0.35 0 0.55"
-            material="flag_mat"/>
-    </body>
-
     <body name="snowboarder" pos="${startPose.x} 0 ${startPose.z}" euler="0 ${startPose.pitchDegrees} ${config.launch.headingDegrees}">
       <freejoint name="root"/>
-      <geom name="snowboard" type="box"
+      <inertial pos="0 0 0.62" mass="${config.riderMass + config.boardMass}" diaginertia="${0.20 * config.riderMass} ${0.23 * config.riderMass} ${0.06 * config.riderMass}"/>
+      ${[-1, 0, 1].flatMap(i => [-1, 1].map(j =>
+        `<geom type="sphere" size="${halfThickness}" pos="${i * (halfLength - halfThickness)} ${j * (halfWidth - halfThickness)} 0" rgba="0 0 0 0"/>`
+      )).join(' ')}
+      <geom name="snowboard" type="box" contype="0" conaffinity="0"
             size="${halfLength.toFixed(4)} ${halfWidth.toFixed(4)} ${halfThickness.toFixed(4)}"
             density="${boardDensity.toFixed(3)}" material="board_mat"
             rgba="0.02 0.02 0.025 1"/>
       <body name="rider" pos="0 0 0.55">
+        <inertial pos="0 0 0" mass="0" diaginertia="0 0 0"/>
         <geom name="rider_pelvis" type="box" size="0.18 0.12 0.10"
               pos="0 0 0.02" density="${limbDensity.toFixed(3)}" material="pants_mat"
               rgba="0.03 0.05 0.09 1" contype="0" conaffinity="0"/>
@@ -478,7 +456,7 @@ export function writeModelXml(filePath: string, config: SimulatorConfig): string
 
 export interface SimulationResult {
   duration: number;
-  landingTime: number;
+  landingTime: number | null;
   maxHeight: number;
   distance: number;
   lateralOffset: number;
@@ -487,7 +465,7 @@ export interface SimulationResult {
   reachedC: boolean;
   reachedD: boolean;
   takeoffHeight: number;
-  landingX: number;
+  landingX: number | null;
 }
 
 export async function createModelAndData(config: SimulatorConfig): Promise<{
@@ -520,12 +498,13 @@ export async function simulateHeadless(config: SimulatorConfig): Promise<Simulat
   let maxHeight = data.qpos[2];
   const startHeight = data.qpos[2];
   const startX = data.qpos[0];
-  let landingTime = config.duration;
+  let landingTime: number | null = null;
   let reachedB = false;
   let reachedC = false;
   let reachedD = false;
   const takeoffHeight = profilePoint(profile, 'C').z;
-  let landingX = data.qpos[0];
+  let landingX: number | null = null;
+  const touchedDown = touchdownDetector(profile, config.boardLength);
 
   try {
     for (let step = 0; step < steps; step++) {
@@ -537,10 +516,8 @@ export async function simulateHeadless(config: SimulatorConfig): Promise<Simulat
       reachedC ||= data.qpos[0] >= profilePoint(profile, 'C').x;
       reachedD ||= data.qpos[0] >= profilePoint(profile, 'D').x;
 
-      if (reachedC && data.qpos[0] >= profilePoint(profile, 'D').x - 0.5) {
-        landingX = Math.max(landingX, data.qpos[0]);
-      }
-      if (step > 20 && data.qpos[2] <= 0.16) {
+      if (touchedDown(data)) {
+        landingX = data.qpos[0];
         landingTime = data.time;
         break;
       }
@@ -569,12 +546,14 @@ export async function simulateHeadless(config: SimulatorConfig): Promise<Simulat
 // ============================================
 
 function applyLaunchVelocity(model: any, data: any, launch: LaunchProfile, mujoco: any): void {
-  const [vx, vy] = velocityComponents(launch);
-  data.qvel[0] = vx;
-  data.qvel[1] = vy;
-  data.qvel[2] = 0.0;
+  // Rotate the initial heading into the tangent plane of the tower.
+  const pitch = 2 * Math.atan2(data.qpos[5], data.qpos[3]);
+  const forward = launch.speed * Math.cos(radians(launch.headingDegrees));
+  data.qvel[0] = forward * Math.cos(pitch);
+  data.qvel[1] = launch.speed * Math.sin(radians(launch.headingDegrees));
+  data.qvel[2] = -forward * Math.sin(pitch);
   data.qvel[3] = 0.0;
-  data.qvel[4] = 0.05;
+  data.qvel[4] = 0;
   data.qvel[5] = 0.0;
   mujoco.mj_forward(model, data);
 }
@@ -589,11 +568,7 @@ export function controlTakeoffPop(
   data.ctrl.fill(0);
 
   if (data.qpos[0] < pointC.x - 0.15) {
-    const targetZ = profileHeightAt(profile, data.qpos[0]) + 0.08;
-    const verticalError = targetZ - data.qpos[2];
-    data.ctrl[0] = 190.0;
-    data.ctrl[1] = 18.0 * Math.sin(radians(launch.headingDegrees));
-    data.ctrl[2] = clamp(360.0 * verticalError - 45.0 * data.qvel[2], -380.0, 380.0);
+    data.ctrl[3] = -70 * data.qvel[4];
   }
 
   if (pointC.x - 0.35 < data.qpos[0] && data.qpos[0] < pointC.x + 0.35) {
@@ -616,8 +591,4 @@ function radians(degrees: number): number {
 
 function degrees(radians: number): number {
   return (radians * 180) / Math.PI;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
 }

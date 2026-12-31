@@ -15,9 +15,7 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function estimateLaunchSpeedMs(request: MoveAnalysisRequest): number {
-  // MuJoCo applies motors during the inrun, so the initial speed at the start
-  // of the run-in should be modest. The motors accelerate the rider to the
-  // appropriate takeoff speed for the kicker profile.
+  // Initial speed at the tower. Gravity accelerates the rider down the inrun.
   switch (request.kicker.type) {
     case 'big-air':
       return 2.0;
@@ -41,8 +39,7 @@ function mapRequestToConfig(request: MoveAnalysisRequest): SimulatorConfig {
   const boardThickness = board?.thicknessCm ? board.thicknessCm / 100 : 0.045;
 
   return makeSimulatorConfig({
-    timestep: 0.002,
-    duration: 6.0,
+    duration: 8.0,
     riderMass: request.rider.weightKg || 72,
     boardLength: clamp(boardLength, 1.0, 2.0),
     boardWidth: clamp(boardWidth, 0.2, 0.4),
@@ -70,7 +67,7 @@ router.post('/run', authMiddleware, async (req: AuthenticatedRequest, res) => {
     }
 
     const config = mapRequestToConfig(request);
-    const replay = await buildReplayData(config, 3);
+    const replay = await buildReplayData(config, 12);
 
     res.json({
       success: true,

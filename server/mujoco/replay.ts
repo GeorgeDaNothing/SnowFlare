@@ -7,6 +7,7 @@
 import fs from 'fs';
 import path from 'path';
 import {
+  touchdownDetector,
   loadKickerDesign,
   profilePoint,
   extrudedMesh,
@@ -59,7 +60,7 @@ export async function buildReplayData(config: SimulatorConfig, frameStride = 5):
   const steps = Math.floor(config.duration / config.timestep);
   const frames: ReplayFrame[] = [];
   const takeoffX = profilePoint(profile, 'C').x;
-  const landingX = profilePoint(profile, 'D').x;
+  const touchedDown = touchdownDetector(profile, config.boardLength);
   let landingReachedTime: number | null = null;
 
   function phaseForFrame(): { phase: string; bodyControl: { compression: number; forward_lean: number } } {
@@ -67,8 +68,7 @@ export async function buildReplayData(config: SimulatorConfig, frameStride = 5):
     const neutralControl = { compression: 0.0, forward_lean: 0.0 };
     if (x < takeoffX - 0.25) return { phase: 'inrun', bodyControl: neutralControl };
     if (x < takeoffX + 0.5) return { phase: 'takeoff', bodyControl: { compression: 0.18, forward_lean: 0.08 } };
-    if (x < landingX) return { phase: 'airborne', bodyControl: { compression: 0.08, forward_lean: 0.04 } };
-    if (landingReachedTime === null) return { phase: 'landing', bodyControl: { compression: 0.55, forward_lean: 0.18 } };
+    if (landingReachedTime === null) return { phase: 'airborne', bodyControl: { compression: 0.08, forward_lean: 0.04 } };
     const secondsAfterLanding = Math.max(0.0, data.time - landingReachedTime);
     if (secondsAfterLanding < 0.8) {
       const compression = Math.max(0.22, 0.62 * (1.0 - secondsAfterLanding / 0.8));
@@ -102,7 +102,7 @@ export async function buildReplayData(config: SimulatorConfig, frameStride = 5):
     for (let step = 1; step <= steps; step++) {
       controlTakeoffPop(data, config.launch, profile, mujoco);
       mujoco.mj_step(model, data);
-      if (landingReachedTime === null && data.qpos[0] >= landingX) {
+      if (landingReachedTime === null && touchedDown(data)) {
         landingReachedTime = data.time;
       }
       if (step % frameStride === 0 || step === steps) {

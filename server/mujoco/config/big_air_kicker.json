@@ -1,11 +1,373 @@
 {
   "start_pose": {
-    "x": -48.0,
+    "x": -48,
     "z": 30.08,
-    "pitch_degrees": 39.97
+    "pitch_degrees": 40
   },
   "profile": {
-    "width": 5.0,
+    "width": 10,
+    "points": [
+      {
+        "label": "tower_top",
+        "x": -48,
+        "z": 30
+      },
+      {
+        "label": "inrun_end",
+        "x": -25.732005,
+        "z": 11.314933
+      },
+      {
+        "label": "transition_1",
+        "x": -25.080977,
+        "z": 10.787742
+      },
+      {
+        "label": "transition_2",
+        "x": -24.411948,
+        "z": 10.283592
+      },
+      {
+        "label": "transition_3",
+        "x": -23.725732,
+        "z": 9.803098
+      },
+      {
+        "label": "transition_4",
+        "x": -23.023164,
+        "z": 9.346846
+      },
+      {
+        "label": "transition_5",
+        "x": -22.305102,
+        "z": 8.91539
+      },
+      {
+        "label": "transition_6",
+        "x": -21.57242,
+        "z": 8.509258
+      },
+      {
+        "label": "transition_7",
+        "x": -20.82601,
+        "z": 8.128943
+      },
+      {
+        "label": "transition_8",
+        "x": -20.066782,
+        "z": 7.774909
+      },
+      {
+        "label": "transition_9",
+        "x": -19.29566,
+        "z": 7.447587
+      },
+      {
+        "label": "transition_10",
+        "x": -18.513586,
+        "z": 7.147377
+      },
+      {
+        "label": "transition_11",
+        "x": -17.72151,
+        "z": 6.874644
+      },
+      {
+        "label": "transition_12",
+        "x": -16.920399,
+        "z": 6.629719
+      },
+      {
+        "label": "transition_13",
+        "x": -16.111228,
+        "z": 6.412903
+      },
+      {
+        "label": "transition_14",
+        "x": -15.294983,
+        "z": 6.224458
+      },
+      {
+        "label": "transition_15",
+        "x": -14.472658,
+        "z": 6.064614
+      },
+      {
+        "label": "transition_16",
+        "x": -13.645257,
+        "z": 5.933566
+      },
+      {
+        "label": "transition_17",
+        "x": -12.813785,
+        "z": 5.831475
+      },
+      {
+        "label": "transition_18",
+        "x": -11.979257,
+        "z": 5.758463
+      },
+      {
+        "label": "transition_19",
+        "x": -11.14269,
+        "z": 5.71462
+      },
+      {
+        "label": "deck_start",
+        "x": -10.305102,
+        "z": 5.7
+      },
+      {
+        "label": "takeoff_start",
+        "x": -6.305102,
+        "z": 5.7
+      },
+      {
+        "label": "takeoff_1",
+        "x": -5.768179,
+        "z": 5.709012
+      },
+      {
+        "label": "takeoff_2",
+        "x": -5.23186,
+        "z": 5.736036
+      },
+      {
+        "label": "takeoff_3",
+        "x": -4.69675,
+        "z": 5.781043
+      },
+      {
+        "label": "takeoff_4",
+        "x": -4.163452,
+        "z": 5.843981
+      },
+      {
+        "label": "takeoff_5",
+        "x": -3.632566,
+        "z": 5.92478
+      },
+      {
+        "label": "takeoff_6",
+        "x": -3.104691,
+        "z": 6.02335
+      },
+      {
+        "label": "takeoff_7",
+        "x": -2.580421,
+        "z": 6.139577
+      },
+      {
+        "label": "takeoff_8",
+        "x": -2.060346,
+        "z": 6.273333
+      },
+      {
+        "label": "takeoff_9",
+        "x": -1.545053,
+        "z": 6.424466
+      },
+      {
+        "label": "takeoff_10",
+        "x": -1.035122,
+        "z": 6.592806
+      },
+      {
+        "label": "takeoff_11",
+        "x": -0.531127,
+        "z": 6.778163
+      },
+      {
+        "label": "takeoff_12",
+        "x": -0.033636,
+        "z": 6.980329
+      },
+      {
+        "label": "straight_start",
+        "x": 0.45679,
+        "z": 7.199075
+      },
+      {
+        "label": "takeoff_lip",
+        "x": 2.72256,
+        "z": 8.255621
+      },
+      {
+        "label": "cliff_bottom",
+        "x": 2.72256,
+        "z": 5.7
+      },
+      {
+        "label": "knuckle",
+        "x": 24.72256,
+        "z": 5.7
+      },
+      {
+        "label": "roll_1",
+        "x": 25.141354,
+        "z": 5.69269
+      },
+      {
+        "label": "roll_2",
+        "x": 25.559637,
+        "z": 5.670769
+      },
+      {
+        "label": "roll_3",
+        "x": 25.976901,
+        "z": 5.634263
+      },
+      {
+        "label": "roll_4",
+        "x": 26.392637,
+        "z": 5.583217
+      },
+      {
+        "label": "roll_5",
+        "x": 26.806338,
+        "z": 5.517693
+      },
+      {
+        "label": "roll_6",
+        "x": 27.2175,
+        "z": 5.437771
+      },
+      {
+        "label": "roll_7",
+        "x": 27.625622,
+        "z": 5.343549
+      },
+      {
+        "label": "roll_8",
+        "x": 28.030208,
+        "z": 5.23514
+      },
+      {
+        "label": "roll_9",
+        "x": 28.430764,
+        "z": 5.112678
+      },
+      {
+        "label": "roll_10",
+        "x": 28.826801,
+        "z": 4.976311
+      },
+      {
+        "label": "roll_11",
+        "x": 29.217839,
+        "z": 4.826206
+      },
+      {
+        "label": "roll_12",
+        "x": 29.603399,
+        "z": 4.662545
+      },
+      {
+        "label": "roll_13",
+        "x": 29.983013,
+        "z": 4.485529
+      },
+      {
+        "label": "roll_14",
+        "x": 30.356218,
+        "z": 4.295371
+      },
+      {
+        "label": "landing_upper",
+        "x": 30.72256,
+        "z": 4.092305
+      },
+      {
+        "label": "landing_mid",
+        "x": 40.72256,
+        "z": -1.681198
+      },
+      {
+        "label": "landing_lower",
+        "x": 50.72256,
+        "z": -7.454701
+      },
+      {
+        "label": "exit_1",
+        "x": 51.69947,
+        "z": -7.996211
+      },
+      {
+        "label": "exit_2",
+        "x": 52.694683,
+        "z": -8.503297
+      },
+      {
+        "label": "exit_3",
+        "x": 53.706987,
+        "z": -8.975342
+      },
+      {
+        "label": "exit_4",
+        "x": 54.735149,
+        "z": -9.411771
+      },
+      {
+        "label": "exit_5",
+        "x": 55.777915,
+        "z": -9.812051
+      },
+      {
+        "label": "exit_6",
+        "x": 56.834016,
+        "z": -10.175696
+      },
+      {
+        "label": "exit_7",
+        "x": 57.902164,
+        "z": -10.502262
+      },
+      {
+        "label": "exit_8",
+        "x": 58.981059,
+        "z": -10.791351
+      },
+      {
+        "label": "exit_9",
+        "x": 60.069385,
+        "z": -11.042611
+      },
+      {
+        "label": "exit_10",
+        "x": 61.165818,
+        "z": -11.255736
+      },
+      {
+        "label": "exit_11",
+        "x": 62.26902,
+        "z": -11.430466
+      },
+      {
+        "label": "exit_12",
+        "x": 63.377649,
+        "z": -11.566588
+      },
+      {
+        "label": "exit_13",
+        "x": 64.490352,
+        "z": -11.663937
+      },
+      {
+        "label": "exit_14",
+        "x": 65.605776,
+        "z": -11.722394
+      },
+      {
+        "label": "landing_end",
+        "x": 66.72256,
+        "z": -11.741888
+      },
+      {
+        "label": "runout",
+        "x": 101.72256,
+        "z": -11.741888
+      }
+    ],
     "aliases": {
       "A": "tower_top",
       "B": "inrun_end",
@@ -13,34 +375,18 @@
       "D": "landing_mid"
     },
     "segments": {
-      "inrun": ["tower_top", "inrun_end"],
-      "takeoff": ["takeoff_start", "takeoff_lip"],
-      "landing": ["knuckle", "landing_mid"]
-    },
-    "points": [
-      {"label": "tower_top", "x": -48.0, "z": 30.0},
-      {"label": "inrun_upper", "x": -42.0, "z": 25.0},
-      {"label": "inrun_mid", "x": -36.0, "z": 20.0},
-      {"label": "inrun_lower", "x": -30.0, "z": 15.0},
-      {"label": "inrun_end", "x": -24.0, "z": 10.5},
-      {"label": "transition_1", "x": -21.0, "z": 8.2},
-      {"label": "transition_2", "x": -18.0, "z": 6.6},
-      {"label": "transition_3", "x": -15.0, "z": 5.9},
-      {"label": "transition_4", "x": -12.0, "z": 5.7},
-      {"label": "deck_start", "x": -9.0, "z": 5.7},
-      {"label": "deck_mid", "x": -6.0, "z": 5.7},
-      {"label": "deck_end", "x": -3.0, "z": 5.8},
-      {"label": "takeoff_start", "x": -1.5, "z": 6.0},
-      {"label": "takeoff_mid", "x": 0.0, "z": 6.55},
-      {"label": "takeoff_lip", "x": 2.0, "z": 7.0},
-      {"label": "cliff_top", "x": 2.0, "z": 7.0},
-      {"label": "cliff_bottom", "x": 2.0, "z": 3.4},
-      {"label": "knuckle", "x": 13.4, "z": 5.2},
-      {"label": "landing_upper", "x": 17.0, "z": 0.8},
-      {"label": "landing_mid", "x": 22.2, "z": -2.1},
-      {"label": "landing_lower", "x": 26.8, "z": -4.1},
-      {"label": "landing_end", "x": 30.7, "z": -5.0},
-      {"label": "runout", "x": 33.3, "z": -5.4}
-    ]
+      "inrun": [
+        "tower_top",
+        "inrun_end"
+      ],
+      "takeoff": [
+        "straight_start",
+        "takeoff_lip"
+      ],
+      "landing": [
+        "landing_upper",
+        "landing_lower"
+      ]
+    }
   }
 }
