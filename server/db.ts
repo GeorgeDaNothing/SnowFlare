@@ -11,7 +11,7 @@ if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
 
-const DB_PATH = path.resolve(DATA_DIR, 'horizon.db');
+const DB_PATH = process.env.NODE_ENV === 'test' ? ':memory:' : path.resolve(DATA_DIR, 'horizon.db');
 
 export const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');

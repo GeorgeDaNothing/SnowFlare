@@ -4,69 +4,65 @@ import {
   makeSimulatorConfig,
   makeLaunchProfile,
   buildReplayData,
-  type SimulatorConfig,
+  type SimulatorConfig, loadKickerDesign,
 } from '../mujoco/index.js';
-import type { MoveAnalysisRequest } from '../../src/types/index.js';
+import { createHash } from 'node:crypto';
+import { riderSnapshot, boardSnapshot, numeric, parseSurvey } from '../../src/lib/profiles.js';
+import type { BoardPreset, MoveAnalysisRequest } from '../../src/types/index.js';
 
 const router = Router();
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function estimateLaunchSpeedMs(request: MoveAnalysisRequest): number {
-  // Initial speed at the tower. Gravity accelerates the rider down the inrun.
-  switch (request.kicker.type) {
-    case 'big-air':
-      return 2.0;
-    case 'slopestyle':
-      return 1.8;
-    case 'halfpipe':
-      return 1.5;
-    case 'rail':
-      return 1.0;
-    case 'kicker':
-    default:
-      return 1.7;
-  }
-}
-
-function mapRequestToConfig(request: MoveAnalysisRequest): SimulatorConfig {
-  const board = (request as any).board;
-
-  const boardLength = board?.lengthCm ? board.lengthCm / 100 : 1.65;
-  const boardWidth = board?.widthCm ? board.widthCm / 100 : 0.28;
-  const boardThickness = board?.thicknessCm ? board.thicknessCm / 100 : 0.045;
-
+export function mapRequestToConfig(request: MoveAnalysisRequest & { board?: BoardPreset }): SimulatorConfig {
+  if (request?.kicker?.type !== 'big-air') throw new Error('Select a Big Air course for this simulation.');
+  if (!request.rider || !request.move) throw new Error('Rider and move are required.');
+  const rider = riderSnapshot(request.rider);
+  const board = boardSnapshot(request.board ?? {}, rider.stance);
+  const survey = request.kicker.survey == null ? undefined : parseSurvey(request.kicker.survey);
+  const template = loadKickerDesign();
+  const profile = survey
+    ? { ...template.profile, width: survey.widthM, points: survey.stations }
+    : template.profile;
+  const [first, next] = profile.points;
+  const startPose = survey ? {
+    x: first.x, z: first.z + 0.08,
+    pitchDegrees: Math.atan2(first.z - next.z, next.x - first.x) * 180 / Math.PI,
+  } : template.startPose;
+  const revision = createHash('sha256').update(JSON.stringify({
+    width: profile.width, points: profile.points, startPose,
+  })).digest('hex');
+  const rotation = numeric(request.move.rotationDegrees, 'Rotation', 0, 3600);
+  const sign = (rider.stance === 'goofy' ? -1 : 1) * (request.move.direction === 'backside' ? -1 : 1);
   return makeSimulatorConfig({
-    duration: 8.0,
-    riderMass: request.rider.weightKg || 72,
-    boardLength: clamp(boardLength, 1.0, 2.0),
-    boardWidth: clamp(boardWidth, 0.2, 0.4),
-    boardThickness: clamp(boardThickness, 0.02, 0.08),
+    design: { profile, startPose },
+    presets: {
+      version: 1, rider, board,
+      terrain: {
+        id: survey ? 'imported-big-air' : 'snowflare-big-air-v1', revision,
+        survey: survey && {
+          source: survey.source, date: survey.date, units: survey.units,
+          axes: survey.axes, version: survey.version, uncertaintyM: survey.uncertaintyM,
+        },
+      },
+    },
+    riderMass: rider.weightKg, boardMass: board.massKg,
+    boardLength: board.lengthCm / 100, boardWidth: board.widthCm / 100,
+    boardThickness: board.thicknessCm / 100,
     launch: makeLaunchProfile({
-      speed: clamp(estimateLaunchSpeedMs(request), 1, 10),
-      angleDegrees: clamp(request.kicker.takeoffAngle, 10, 60),
-      headingDegrees: 0,
-      yawSpinRate: request.move.rotationDegrees / 360,
+      speed: 2, angleDegrees: numeric(request.kicker.takeoffAngle, 'Pop angle', 10, 60),
+      headingDegrees: 0, yawSpinRate: sign * rotation / 360,
     }),
   });
 }
 
-// ============================================
-// POST /api/simulation/run
-// Run MuJoCo and return frame-by-frame replay data.
-// ============================================
 router.post('/run', authMiddleware, async (req: AuthenticatedRequest, res) => {
+  let config: SimulatorConfig;
   try {
-    const request = req.body as MoveAnalysisRequest;
-
-    if (!request?.move || !request?.kicker || !request?.rider) {
-      res.status(400).json({ success: false, message: 'move, kicker, and rider are required.' });
-      return;
-    }
-
-    const config = mapRequestToConfig(request);
+    config = mapRequestToConfig(req.body);
+  } catch (error) {
+    res.status(400).json({ success: false, message: error instanceof Error ? error.message : 'Invalid profile.' });
+    return;
+  }
+  try {
     const replay = await buildReplayData(config, 12);
 
     res.json({

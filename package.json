@@ -11,6 +11,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
+    "test": "node --import tsx --test src/lib/assetReferences.test.ts src/lib/blenderCourse.test.ts src/lib/chaseCamera.test.ts src/lib/replayPalette.test.ts src/lib/profiles.test.ts server/mujoco/flight.test.ts server/routes/simulation.test.ts",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
