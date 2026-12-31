@@ -9,7 +9,8 @@ import {
   simulateHeadless,
   writeModelXml,
 } from './simulator.js';
-import { buildReplayData, writeReplayJson } from './replay.js';
+import { writeFile } from 'node:fs/promises';
+import { buildReplayData } from './replay.js';
 import { writeBrowserViewerHtml } from './browser-viewer.js';
 import assert from 'node:assert/strict';
 import path from 'path';
@@ -61,7 +62,9 @@ async function main() {
 
   console.log('Writing replay JSON...');
   const replayPath = path.join(outDir, 'replay.json');
-  await writeReplayJson(replayPath, config, 12);
+  assert.equal(replay.report.flight.touchdown?.timeSec, result.landingTime);
+  assert.equal(replay.report.flight.touchdown?.boardM[0], result.landingX);
+  await writeFile(replayPath, JSON.stringify(replay, null, 2));
   console.log('  ->', replayPath);
 
   console.log('Writing browser viewer...');

@@ -4,10 +4,11 @@
  * Ported from snowboard/src/snowboard/replay.py
  */
 
+import { instrumentFlight } from './flight.js';
+import type { RunReport } from '../../src/types/flight.js';
 import fs from 'fs';
 import path from 'path';
 import {
-  touchdownDetector,
   loadKickerDesign,
   profilePoint,
   extrudedMesh,
@@ -41,6 +42,7 @@ export interface ReplayConfigPoint {
 }
 
 export interface ReplayData {
+  report: RunReport;
   metadata: ReplayMetadata;
   config_points: ReplayConfigPoint[];
   profile_vertices: Array<[number, number, number]>;
@@ -51,7 +53,7 @@ export interface ReplayData {
 export async function buildReplayData(config: SimulatorConfig, frameStride = 5): Promise<ReplayData> {
   if (frameStride <= 0) throw new Error('frame_stride must be positive');
 
-  const design = loadKickerDesign(config.kickerConfigPath);
+  const design = config.design ?? loadKickerDesign(config.kickerConfigPath);
   const profile = design.profile;
   const { vertices, faces } = extrudedMesh(profile);
   const { model, data, free } = await createModelAndData(config);
@@ -60,16 +62,20 @@ export async function buildReplayData(config: SimulatorConfig, frameStride = 5):
   const steps = Math.floor(config.duration / config.timestep);
   const frames: ReplayFrame[] = [];
   const takeoffX = profilePoint(profile, 'C').x;
-  const touchedDown = touchdownDetector(profile, config.boardLength);
-  let landingReachedTime: number | null = null;
+  const { step: advance, report } = instrumentFlight(model, data, config, profile, mujoco);
 
-  function phaseForFrame(): { phase: string; bodyControl: { compression: number; forward_lean: number } } {
-    const x = data.qpos[0];
-    const neutralControl = { compression: 0.0, forward_lean: 0.0 };
-    if (x < takeoffX - 0.25) return { phase: 'inrun', bodyControl: neutralControl };
-    if (x < takeoffX + 0.5) return { phase: 'takeoff', bodyControl: { compression: 0.18, forward_lean: 0.08 } };
-    if (landingReachedTime === null) return { phase: 'airborne', bodyControl: { compression: 0.08, forward_lean: 0.04 } };
-    const secondsAfterLanding = Math.max(0.0, data.time - landingReachedTime);
+  function phaseForFrame(time: number, x: number) {
+    const { release, touchdown, courseExitSec } = report.flight;
+    const neutral = { compression: 0, forward_lean: 0 };
+    if (courseExitSec !== null && time >= courseExitSec) return { phase: 'off-course', bodyControl: neutral };
+    if (!release || time < release.timeSec) {
+      if (x < takeoffX - 0.25) return { phase: 'inrun', bodyControl: neutral };
+      return { phase: 'takeoff', bodyControl: { compression: 0.18, forward_lean: 0.08 } };
+    }
+    if (!touchdown || time < touchdown.timeSec) {
+      return { phase: 'airborne', bodyControl: { compression: 0.08, forward_lean: 0.04 } };
+    }
+    const secondsAfterLanding = time - touchdown.timeSec;
     if (secondsAfterLanding < 0.8) {
       const compression = Math.max(0.22, 0.62 * (1.0 - secondsAfterLanding / 0.8));
       return {
@@ -80,16 +86,15 @@ export async function buildReplayData(config: SimulatorConfig, frameStride = 5):
         },
       };
     }
-    return { phase: 'rideout', bodyControl: { compression: 0.12, forward_lean: 0.06 } };
+    return { phase: 'post-contact', bodyControl: { compression: 0.12, forward_lean: 0.06 } };
   }
 
   function appendFrame(): void {
-    const { phase, bodyControl } = phaseForFrame();
     // MuJoCo freejoint qpos stores quaternion as w, x, y, z. Three.js uses x, y, z, w.
     frames.push({
       time: data.time,
-      phase,
-      body_control: bodyControl,
+      phase: 'inrun',
+      body_control: { compression: 0, forward_lean: 0 },
       position: [data.qpos[0], data.qpos[1], data.qpos[2]],
       quaternion: [data.qpos[4], data.qpos[5], data.qpos[6], data.qpos[3]],
       velocity: [data.qvel[0], data.qvel[1], data.qvel[2]],
@@ -101,18 +106,22 @@ export async function buildReplayData(config: SimulatorConfig, frameStride = 5):
     appendFrame();
     for (let step = 1; step <= steps; step++) {
       controlTakeoffPop(data, config.launch, profile, mujoco);
-      mujoco.mj_step(model, data);
-      if (landingReachedTime === null && touchedDown(data)) {
-        landingReachedTime = data.time;
-      }
+      advance();
       if (step % frameStride === 0 || step === steps) {
         appendFrame();
       }
     }
 
+    // Final release is only known after the trailing edge clears the lip.
+    for (const frame of frames) {
+      const { phase, bodyControl } = phaseForFrame(frame.time, frame.position[0]);
+      frame.phase = phase;
+      frame.body_control = bodyControl;
+    }
     return {
+      report,
       metadata: {
-        schema_version: 1,
+        schema_version: 2,
         duration: config.duration,
         simulation_timestep: config.timestep,
         frame_stride: frameStride,

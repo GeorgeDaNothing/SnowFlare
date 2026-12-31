@@ -5,6 +5,7 @@
  * Uses @mujoco/mujoco WASM bindings for Node.js.
  */
 
+import { instrumentFlight } from './flight.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -208,18 +209,6 @@ function collisionBoxXml(name: string, start: ProfilePoint, end: ProfilePoint, w
   );
 }
 
-// Only the board probes and snow have contact enabled. Wait for separation
-// past the lip so trailing board contact cannot count as a touchdown.
-export function touchdownDetector(profile: KickerProfile, boardLength: number) {
-  const lip = profilePoint(profile, 'C').x;
-  let separated = false;
-  return (data: { qpos: ArrayLike<number>; ncon: number }) => {
-    if (data.qpos[0] <= lip + boardLength / 2) return false;
-    if (!data.ncon) separated = true;
-    return separated && data.ncon > 0;
-  };
-}
-
 // ============================================
 // Launch profile & config
 // ============================================
@@ -263,6 +252,8 @@ export interface SimulatorConfig {
   readonly boardMass: number;
   readonly launch: LaunchProfile;
   readonly kickerConfigPath: string;
+  readonly design?: KickerDesign;
+  readonly presets?: import('../../src/types/flight.js').PresetSnapshot;
 }
 
 export function makeSimulatorConfig(partial: Partial<SimulatorConfig> = {}): SimulatorConfig {
@@ -275,6 +266,8 @@ export function makeSimulatorConfig(partial: Partial<SimulatorConfig> = {}): Sim
     riderMass: partial.riderMass ?? 72.0,
     boardMass: partial.boardMass ?? 5.0,
     launch: partial.launch ?? makeLaunchProfile(),
+    design: partial.design,
+    presets: partial.presets,
     kickerConfigPath: partial.kickerConfigPath ?? DEFAULT_KICKER_CONFIG_PATH,
   };
 
@@ -289,7 +282,7 @@ export function makeSimulatorConfig(partial: Partial<SimulatorConfig> = {}): Sim
   };
 
   for (const [name, value] of Object.entries(positiveFields)) {
-    if (value <= 0) throw new Error(`${name} must be positive`);
+    if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} must be positive`);
   }
 
   return config;
@@ -300,7 +293,7 @@ export function makeSimulatorConfig(partial: Partial<SimulatorConfig> = {}): Sim
 // ============================================
 
 export function buildModelXml(config: SimulatorConfig): string {
-  const kickerDesign = loadKickerDesign(config.kickerConfigPath);
+  const kickerDesign = config.design ?? loadKickerDesign(config.kickerConfigPath);
   const profile = kickerDesign.profile;
   const startPose = kickerDesign.startPose;
   const minX = Math.min(...profile.points.map((p) => p.x));
@@ -492,7 +485,7 @@ export async function createModelAndData(config: SimulatorConfig): Promise<{
 export async function simulateHeadless(config: SimulatorConfig): Promise<SimulationResult> {
   const mujoco = await getMujoco();
   const { model, data, free } = await createModelAndData(config);
-  const profile = loadKickerDesign(config.kickerConfigPath).profile;
+  const profile = (config.design ?? loadKickerDesign(config.kickerConfigPath)).profile;
   const steps = Math.floor(config.duration / config.timestep);
 
   let maxHeight = data.qpos[2];
@@ -504,21 +497,22 @@ export async function simulateHeadless(config: SimulatorConfig): Promise<Simulat
   let reachedD = false;
   const takeoffHeight = profilePoint(profile, 'C').z;
   let landingX: number | null = null;
-  const touchedDown = touchdownDetector(profile, config.boardLength);
+  const flight = instrumentFlight(model, data, config, profile, mujoco);
 
   try {
     for (let step = 0; step < steps; step++) {
       controlTakeoffPop(data, config.launch, profile, mujoco);
-      mujoco.mj_step(model, data);
+      flight.step();
 
       maxHeight = Math.max(maxHeight, data.qpos[2]);
       reachedB ||= data.qpos[0] >= profilePoint(profile, 'B').x;
       reachedC ||= data.qpos[0] >= profilePoint(profile, 'C').x;
       reachedD ||= data.qpos[0] >= profilePoint(profile, 'D').x;
 
-      if (touchedDown(data)) {
-        landingX = data.qpos[0];
-        landingTime = data.time;
+      const contact = flight.report.flight.touchdown;
+      if (contact) {
+        landingX = contact.boardM[0];
+        landingTime = contact.timeSec;
         break;
       }
     }

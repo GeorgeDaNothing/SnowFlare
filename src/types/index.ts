@@ -160,18 +160,19 @@ export interface PresetsCollection {
 // ============================================
 
 export interface TrainingLogMoveAttempt {
+  kind?: 'simulation' | 'training';
   moveId: string;
   moveName: string;
   config: MoveAnalysisRequest;
-  preAnalysisRiskScore: number;
+  preAnalysisRiskScore?: number;
   analysis?: MoveAnalysisResponse;
   replay?: ReplayData;
   replayError?: string;
-  landed: boolean;
-  injuryOccurred: boolean;
-  injuryType: string | null;
-  fatigueLevel: number;
-  postNotes: string;
+  landed?: boolean;
+  injuryOccurred?: boolean;
+  injuryType?: string | null;
+  fatigueLevel?: number;
+  postNotes?: string;
 }
 
 export interface TrainingLog {
@@ -279,6 +280,7 @@ export interface ReplayConfigPoint {
 }
 
 export interface ReplayData {
+  report?: import('./flight').RunReport;
   metadata: ReplayMetadata;
   config_points: ReplayConfigPoint[];
   profile_vertices: Array<[number, number, number]>;
