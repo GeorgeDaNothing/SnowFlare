@@ -1,3 +1,4 @@
+import type { Equipment, RiderMeasurements, Survey } from '../lib/profiles';
 // ============================================
 // Move Configuration & Analysis Types
 // ============================================
@@ -26,6 +27,7 @@ export interface MoveConfig {
 }
 
 export interface KickerConfig {
+  survey?: Survey;
   type: KickerType;
   takeoffAngle: number;
   landingAngle: number;
@@ -34,14 +36,14 @@ export interface KickerConfig {
   snowCondition: SnowCondition;
 }
 
-export interface RiderProfile {
+export interface RiderProfile extends RiderMeasurements {
   name: string;
   experienceLevel: ExperienceLevel;
   yearsExperience: number;
   heightCm: number;
   weightKg: number;
   stance: Stance;
-  dominantFoot: 'left' | 'right';
+  dominantFoot?: 'left' | 'right';
   preferredDiscipline: string;
   recentInjuries: string[];
 }
@@ -115,7 +117,7 @@ export interface MoveAnalysisResponse {
 // Preset Types
 // ============================================
 
-export interface PersonalPreset {
+export interface PersonalPreset extends RiderMeasurements {
   id: string;
   name: string;
   weightKg: number;
@@ -124,7 +126,7 @@ export interface PersonalPreset {
   stance: Stance;
 }
 
-export interface BoardPreset {
+export interface BoardPreset extends Equipment {
   id: string;
   name: string;
   brand: string;
@@ -135,6 +137,7 @@ export interface BoardPreset {
 }
 
 export interface SnowTrailPreset {
+  survey?: Survey;
   id: string;
   name: string;
   difficulty: string;

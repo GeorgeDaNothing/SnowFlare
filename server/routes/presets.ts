@@ -1,13 +1,38 @@
 import { Router } from 'express';
+import { boardSnapshot, courseDimensions, numeric, parseSurvey, riderSnapshot, reference } from '../../src/lib/profiles.js';
 import { db } from '../db';
 import { authMiddleware, type AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router();
+router.use(authMiddleware);
+
+// Validate new writes while keeping existing rows readable without migration.
+router.use((req, res, next) => {
+  if (!['POST', 'PUT'].includes(req.method)) return next();
+  const { type, data } = req.body ?? {};
+  try {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Expected preset data.');
+    if (!['personal', 'board', 'trail'].includes(type)) throw new Error('Invalid preset type.');
+    if (type === 'personal') riderSnapshot(data);
+    if (type === 'board') boardSnapshot(data, 'regular');
+    if (data.survey != null && (type !== 'trail' || data.kickerType !== 'big-air')) {
+      throw new Error('Survey geometry requires a Big Air preset.');
+    }
+    if (type === 'trail' && data.kickerType === 'big-air') {
+      numeric(data.takeoffAngle, 'Pop direction', 10, 60);
+      if (data.survey != null) data.survey = parseSurvey(data.survey);
+      Object.assign(data, courseDimensions(data.survey ?? reference));
+    }
+    next();
+  } catch (error) {
+    res.status(400).json({ success: false, message: error instanceof Error ? error.message : 'Invalid preset.' });
+  }
+});
 
 // ============================================
 // GET /api/presets
 // ============================================
-router.get('/', authMiddleware, (req: AuthenticatedRequest, res) => {
+router.get('/', (req: AuthenticatedRequest, res) => {
   const rows = db.prepare('SELECT * FROM presets WHERE user_id = ? ORDER BY updated_at DESC').all(req.userId!) as Array<{
     id: string;
     type: 'personal' | 'board' | 'trail';
@@ -37,7 +62,7 @@ router.get('/', authMiddleware, (req: AuthenticatedRequest, res) => {
 // ============================================
 // POST /api/presets
 // ============================================
-router.post('/', authMiddleware, (req: AuthenticatedRequest, res) => {
+router.post('/', (req: AuthenticatedRequest, res) => {
   const { id, type, name, data } = req.body;
 
   if (!type || !name || !data || !['personal', 'board', 'trail'].includes(type)) {
@@ -59,7 +84,7 @@ router.post('/', authMiddleware, (req: AuthenticatedRequest, res) => {
 // ============================================
 // PUT /api/presets/:id
 // ============================================
-router.put('/:id', authMiddleware, (req: AuthenticatedRequest, res) => {
+router.put('/:id', (req: AuthenticatedRequest, res) => {
   const { type, name, data } = req.body;
 
   if (!type || !name || !data || !['personal', 'board', 'trail'].includes(type)) {
@@ -83,7 +108,7 @@ router.put('/:id', authMiddleware, (req: AuthenticatedRequest, res) => {
 // ============================================
 // DELETE /api/presets/:id
 // ============================================
-router.delete('/:id', authMiddleware, (req: AuthenticatedRequest, res) => {
+router.delete('/:id', (req: AuthenticatedRequest, res) => {
   const result = db.prepare('DELETE FROM presets WHERE id = ? AND user_id = ?').run(req.params.id, req.userId!);
 
   if (result.changes === 0) {
